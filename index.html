@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rozalinda Voyager Project v20</title>
+    <style>
+        :root {
+            --bg-color: #000205;
+            --main-color: #a0e0ff;
+            --secondary-color: #64ffda;
+            --ui-font: 'Consolas', 'Monaco', 'Courier New', monospace;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            user-select: none;
+            cursor: crosshair;
+            font-family: var(--ui-font);
+            color: var(--main-color);
+        }
+
+        canvas { display: block; width: 100%; height: 100%; }
+
+        /* HUD */
+        .hud-element {
+            position: absolute;
+            font-size: 10px;
+            letter-spacing: 1px;
+            pointer-events: none;
+            text-shadow: 0 0 5px currentColor;
+            line-height: 1.6;
+            transition: color 1s ease;
+            z-index: 10;
+        }
+        
+        .data-value { font-weight: bold; color: #fff; }
+        .data-label { opacity: 0.6; margin-right: 5px; }
+
+        #top-left { top: 30px; left: 30px; border-left: 2px solid currentColor; padding-left: 10px; }
+        #top-right { top: 30px; right: 30px; text-align: right; }
+        #bottom-left { bottom: 30px; left: 30px; }
+        #bottom-right { bottom: 30px; right: 30px; text-align: right; border-right: 2px solid currentColor; padding-right: 10px; }
+
+        /* Progress Bar */
+        #progress-container {
+            width: 120px; height: 4px;
+            background: rgba(255,255,255,0.1);
+            display: inline-block; margin-top: 5px;
+            border: 1px solid currentColor;
+        }
+        #progress-bar { height: 100%; background: currentColor; width: 0%; transition: width 0.1s linear; }
+        
+        /* Pattern Visualizer */
+        #pattern-viz {
+            font-family: monospace;
+            font-size: 8px;
+            margin-top: 5px;
+            letter-spacing: 2px;
+            opacity: 0.8;
+        }
+
+        /* START SCREEN / SCORE */
+        #init-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 2, 5, 0.95);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 24px;
+            letter-spacing: 5px;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            color: var(--main-color);
+            text-shadow: 0 0 20px var(--main-color);
+        }
+
+        h2 {
+            font-size: 12px;
+            font-weight: normal;
+            letter-spacing: 2px;
+            color: #888;
+            margin-bottom: 30px;
+        }
+
+        .score-container {
+            border: 1px solid var(--main-color);
+            padding: 20px;
+            max-width: 600px;
+            width: 80%;
+            text-align: left;
+            font-size: 11px;
+            line-height: 1.8;
+            background: rgba(0, 20, 40, 0.3);
+            margin-top: 30px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+
+        .score-section { margin-bottom: 15px; }
+        .score-title { color: var(--secondary-color); font-weight: bold; text-transform: uppercase; margin-bottom: 5px; display: block;}
+        .score-line { display: flex; justify-content: space-between; border-bottom: 1px dotted #333; }
+
+        .init-btn {
+            border: 1px solid var(--main-color);
+            background: transparent;
+            color: var(--main-color);
+            padding: 15px 50px;
+            font-family: var(--ui-font);
+            font-size: 12px; letter-spacing: 4px;
+            text-transform: uppercase;
+            transition: 0.3s;
+            cursor: pointer;
+        }
+        .init-btn:hover { background: var(--main-color); color: #000; box-shadow: 0 0 30px var(--main-color); }
+        
+        .fade-out {
+            animation: fadeOut 1s forwards;
+            pointer-events: none;
+        }
+        @keyframes fadeOut { to { opacity: 0; } }
+
+    </style>
+</head>
+<body>
+
+    <!-- HUD (Visible after start) -->
+    <div id="top-left" class="hud-element">
+        <div><span class="data-label">SYNC</span><span class="data-value" id="status-sync">WAITING</span></div>
+        <div><span class="data-label">DATE SEED</span><span class="data-value" id="seed-val">--</span></div>
+        <div><span class="data-label">SEASON</span><span class="data-value" id="season-val">--</span></div>
+        <div style="margin-top: 10px;"><span class="data-label">RHYTHM MATRIX</span><div id="pattern-viz">................</div></div>
+    </div>
+
+    <div id="top-right" class="hud-element">
+        <div><span class="data-value" id="clock-utc">00:00:00 UTC</span></div>
+        <div style="margin-top: 10px;">
+            <span class="data-label">EVOLUTION</span><br>
+            <div id="progress-container"><div id="progress-bar"></div></div>
+        </div>
+        <div style="margin-top: 5px;">
+            <span class="data-label">INFORMATION DUST:</span><span class="data-value" id="dust-val">0</span>
+        </div>
+    </div>
+
+    <div id="bottom-left" class="hud-element">
+        <div style="font-size: 18px; color: #fff; margin-bottom: 5px;" id="chord-display">--</div>
+        <div><span class="data-label">MODE:</span> <span class="data-value" id="scale-display">PROCEDURAL</span></div>
+    </div>
+
+    <div id="bottom-right" class="hud-element">
+        <div><span class="data-label">GEOMETRY:</span><span class="data-value" id="geo-val">--</span></div>
+        <div><span class="data-label">TIMBRE:</span><span class="data-value" id="timbre-val">--</span></div>
+    </div>
+
+    <!-- START SCREEN / PARTYTURA -->
+    <div id="init-overlay">
+        <h1>Rozalinda Voyager Project</h1>
+        <h2>BY WOJTEK / GEMINI</h2>
+
+        <div class="init-btn" id="start-btn">ROZPOCZNIJ TRANSMISJĘ</div>
+
+        <div class="score-container">
+            <div class="score-section">
+                <span class="score-title">// INSTRUKCJA WYKONAWCZA (PARTYTURA GENERATYWNA)</span>
+                <p style="margin:0; opacity: 0.7; font-style: italic;">Rozalinda Voyager to podróż przez nieskończoną strukturę matematyczną.</p>
+            </div>
+
+            <div class="score-section">
+                <span class="score-title">I. HARMONIA (FUNDAMENT)</span>
+                <div class="score-line"><span>Skala muzyczna</span> <span>Generowana unikalnie dla każdego dnia</span></div>
+                <div class="score-line"><span>Zmiana akordu</span> <span>Co ok. 2-4 minuty (zależnie od pory dnia)</span></div>
+                <div class="score-line"><span>Polifonia</span> <span>Akordy tercjowe rozszerzone (9, 11)</span></div>
+            </div>
+
+            <div class="score-section">
+                <span class="score-title">II. BARWA (SEZONOWOŚĆ)</span>
+                <div class="score-line"><span>Zima (Dni 350-60)</span> <span>Barwa krystaliczna, ostra, filtr otwarty</span></div>
+                <div class="score-line"><span>Lato (Dni 150-240)</span> <span>Barwa ciepła, głęboka, nasycony bas</span></div>
+                <div class="score-line"><span>Filtracja</span> <span>Modulowana pozycją słońca w roku</span></div>
+            </div>
+
+            <div class="score-section">
+                <span class="score-title">III. TEKSTURA (SZUM TŁA)</span>
+                <div class="score-line"><span>Poniedziałek - Czwartek</span> <span>Eteryczny wiatr, asynchroniczny (Prime)</span></div>
+                <div class="score-line"><span>Piątek - Niedziela</span> <span>Subtelny puls rytmiczny </span></div>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="world"></canvas>
+
+    <script>
+        /**
+         * ROZALINDA VOYAGER PROJECT V20
+         * Changes:
+         * 1. Noise Duration increased by ~40% (15s -> 21s).
+         * 2. UI changed to "INFORMATION DUST: INCOMING [XX%]".
+         * 3. Intensity percentage linked to seasonal warmth.
+         */
+
+        // --- CONFIG ---
+        const BPM = 86;
+        const MS_PER_BEAT = 60000 / BPM;
+        const SUPER_CYCLE_LEN = 384; 
+        
+        let isPlaying = false;
+        let audioCtx, masterGain, reverbNode, compressor, instrumentBus, noiseBuffer;
+        
+        // Visuals
+        const canvas = document.getElementById('world');
+        const ctx = canvas.getContext('2d');
+        let width, height, cx, cy;
+        let beatImpulse = 0;
+        let baseSpeed = 100; 
+        const rings = [];
+        const meteors = []; 
+        const NUM_RINGS = 40;
+        
+        // Living parameters
+        let currentSegments = 6; 
+        let seasonalWarmth = 0.5; 
+        let currentHue = 200;
+        
+        // UI Timers
+        let dustResetTimer = null;
+
+        // --- UTILS ---
+        function mtof(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+        function prng(a) {
+            return function() {
+              var t = a += 0x6D2B79F5;
+              t = Math.imul(t ^ t >>> 15, t | 1);
+              t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+              return ((t ^ t >>> 14) >>> 0) / 4294967296;
+            }
+        }
+        const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+        // --- COSMIC STATE ---
+        function updateCosmicState() {
+            const now = new Date();
+            const start = new Date(now.getUTCFullYear(), 0, 0);
+            const diff = (now - start) + ((start.getTimezoneOffset() - now.getTimezoneOffset()) * 60 * 1000);
+            const oneDay = 1000 * 60 * 60 * 24;
+            const dayOfYear = Math.floor(diff / oneDay);
+            
+            seasonalWarmth = (Math.sin(((dayOfYear - 90) / 365) * Math.PI * 2) + 1) / 2;
+            
+            const seasonNames = ["DEEP WINTER", "EARLY SPRING", "HIGH SPRING", "SOLSTICE", "SUMMER", "AUTUMN", "DEEP FALL", "PRE-WINTER"];
+            const seasonIdx = Math.floor((dayOfYear / 366) * 8);
+            document.getElementById('season-val').innerText = seasonNames[seasonIdx];
+            document.getElementById('timbre-val').innerText = seasonalWarmth.toFixed(2);
+            
+            return { dayOfYear, year: now.getUTCFullYear(), dayOfWeek: now.getUTCDay(), hour: now.getUTCHours() };
+        }
+
+        // --- AUDIO ENGINE ---
+        async function initAudio() {
+            if (isPlaying) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+            compressor = audioCtx.createDynamicsCompressor();
+            compressor.threshold.value = -20; 
+            compressor.ratio.value = 16;
+            compressor.connect(audioCtx.destination);
+
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.7;
+            masterGain.connect(compressor);
+
+            const bufferSize = audioCtx.sampleRate * 4; 
+            noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.3; 
+
+            reverbNode = audioCtx.createConvolver();
+            const reverbLen = 4.0 + (1.0 - seasonalWarmth) * 4.0; 
+            reverbNode.buffer = createReverbImpulse(reverbLen, 2.0 + seasonalWarmth);
+            
+            const reverbWet = audioCtx.createGain();
+            reverbWet.gain.value = 0.6;
+            reverbNode.connect(reverbWet);
+            reverbWet.connect(masterGain);
+
+            instrumentBus = audioCtx.createGain();
+            instrumentBus.connect(masterGain);
+            instrumentBus.connect(reverbNode);
+
+            document.getElementById('init-overlay').classList.add('fade-out');
+            setTimeout(() => document.getElementById('init-overlay').remove(), 1000);
+            document.getElementById('status-sync').innerText = "CONNECTED";
+            document.getElementById('status-sync').style.color = "#00ff9d";
+
+            isPlaying = true;
+            updateCosmicState();
+            
+            const now = Date.now();
+            const globalBeat = now / MS_PER_BEAT;
+            lastProcessedStep = Math.floor(globalBeat * 4) - 1; 
+
+            audioLoop(); 
+            lastFrameTime = performance.now();
+            renderLoop();
+        }
+
+        function createReverbImpulse(duration, decay) {
+            const length = audioCtx.sampleRate * duration;
+            const impulse = audioCtx.createBuffer(2, length, audioCtx.sampleRate);
+            const L = impulse.getChannelData(0), R = impulse.getChannelData(1);
+            for (let i = 0; i < length; i++) {
+                const vol = Math.pow(1 - i / length, decay);
+                const noise = (Math.random() * 2 - 1);
+                L[i] = noise * vol;
+                R[i] = noise * vol;
+            }
+            return impulse;
+        }
+
+        // --- INSTRUMENTS ---
+        function playPadChord(midiNotes, duration, time) {
+            const attack = 4.0; const release = 8.0; 
+            midiNotes.forEach((note) => {
+                [-0.07, 0.07].forEach(detune => {
+                    const osc = audioCtx.createOscillator();
+                    const filter = audioCtx.createBiquadFilter();
+                    const amp = audioCtx.createGain();
+                    const pan = audioCtx.createStereoPanner();
+                    osc.type = 'sawtooth';
+                    osc.frequency.value = mtof(note);
+                    osc.detune.value = detune * 100;
+                    filter.type = 'lowpass';
+                    const baseCutoff = 100 + (seasonalWarmth * 100); 
+                    const peakCutoff = 600 + (seasonalWarmth * 800); 
+                    filter.frequency.setValueAtTime(baseCutoff, time);
+                    filter.frequency.exponentialRampToValueAtTime(peakCutoff, time + attack);
+                    filter.frequency.exponentialRampToValueAtTime(baseCutoff, time + duration + release);
+                    pan.pan.value = (Math.random() - 0.5) * 0.8;
+                    amp.gain.setValueAtTime(0, time);
+                    amp.gain.linearRampToValueAtTime(0.04, time + attack);
+                    amp.gain.linearRampToValueAtTime(0, time + duration + release);
+                    osc.connect(filter); filter.connect(amp); amp.connect(pan); pan.connect(instrumentBus);
+                    osc.start(time); osc.stop(time + duration + release);
+                });
+            });
+        }
+
+        function playPluck(midiNote, time, accent) {
+            const osc = audioCtx.createOscillator();
+            const mod = audioCtx.createOscillator();
+            const modGain = audioCtx.createGain();
+            const amp = audioCtx.createGain();
+            const pan = audioCtx.createStereoPanner();
+            const filter = audioCtx.createBiquadFilter();
+            const freq = mtof(midiNote);
+            osc.frequency.value = freq;
+            mod.frequency.value = freq * (2.0 + ((1-seasonalWarmth) * 0.57)); 
+            modGain.gain.setValueAtTime(accent ? 400 : 100, time);
+            modGain.gain.exponentialRampToValueAtTime(1, time + 0.1);
+            mod.connect(modGain); modGain.connect(osc.frequency);
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(800 + (seasonalWarmth * 1500), time);
+            filter.frequency.exponentialRampToValueAtTime(100, time + 0.5);
+            amp.gain.setValueAtTime(0, time);
+            amp.gain.linearRampToValueAtTime(accent ? 0.2 : 0.1, time + 0.01);
+            amp.gain.exponentialRampToValueAtTime(0.001, time + 1.5);
+            pan.pan.value = Math.sin(time * 0.4);
+            osc.connect(filter); filter.connect(amp); amp.connect(pan); pan.connect(instrumentBus);
+            osc.start(time); mod.start(time); osc.stop(time + 2.0); mod.stop(time + 2.0);
+        }
+
+        function playNoiseTexture(time, type, duration, seed) {
+            const src = audioCtx.createBufferSource();
+            src.buffer = noiseBuffer;
+            const filter = audioCtx.createBiquadFilter();
+            const amp = audioCtx.createGain();
+            const pan = audioCtx.createStereoPanner();
+            src.loop = true;
+            
+            // Calculate Seasonal Intensity (30-100 scale)
+            const intensity = Math.floor(30 + (seasonalWarmth * 70));
+
+            // UPDATE UI
+            const dustLabel = document.getElementById('dust-val');
+            dustLabel.innerText = `INCOMING [${intensity}%]`;
+            dustLabel.style.color = "#fff";
+            dustLabel.style.textShadow = "0 0 10px #fff";
+            
+            // Clear previous timer if exists
+            if (dustResetTimer) clearTimeout(dustResetTimer);
+            // Reset after duration
+            dustResetTimer = setTimeout(() => {
+                const el = document.getElementById('dust-val');
+                if(el) {
+                    el.innerText = "0";
+                    el.style.color = "#fff";
+                    el.style.textShadow = "none";
+                }
+            }, duration * 1000);
+
+            if (type === 0) { // Ambient (Long, Rare)
+                const startTime = time + 4.0; 
+                filter.type = 'highpass'; filter.frequency.value = 4000;
+                amp.gain.setValueAtTime(0, startTime);
+                amp.gain.linearRampToValueAtTime(0.008, startTime + (duration/2)); 
+                amp.gain.linearRampToValueAtTime(0, startTime + duration);
+                src.start(startTime); src.stop(startTime + duration + 0.1);
+                
+                triggerMeteorShower(40, 8, seed); 
+            } 
+            else if (type === 1) { // Rhythmic
+                const startTime = time + 0.5;
+                filter.type = 'bandpass'; filter.frequency.value = 2000; filter.Q.value = 2;
+                amp.gain.setValueAtTime(0, startTime);
+                amp.gain.linearRampToValueAtTime(0.015, startTime + 0.05); 
+                amp.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+                src.start(startTime); src.stop(startTime + duration + 0.1);
+                triggerMeteorShower(15, 30, seed); 
+            } 
+            else if (type === 2) { // Glitch
+                const startTime = time + 0.3;
+                filter.type = 'lowpass'; filter.frequency.value = 1500;
+                src.playbackRate.value = 0.2 + Math.random();
+                amp.gain.setValueAtTime(0.02, startTime);
+                amp.gain.exponentialRampToValueAtTime(0.001, startTime + 0.2);
+                src.start(startTime); src.stop(startTime + 0.3);
+                triggerMeteorShower(20, 60, seed); 
+            }
+            src.connect(filter); filter.connect(amp); amp.connect(pan);
+            pan.pan.value = (Math.random() - 0.5);
+            amp.connect(reverbNode); 
+        }
+
+        function triggerMeteorShower(count, speed, seed) {
+            const rand = prng(seed); 
+            const finalCount = count * 3;
+
+            for(let i=0; i<finalCount; i++) {
+                meteors.push({
+                    x: (rand() - 0.5) * 200, 
+                    y: (rand() - 0.5) * 200,
+                    z: 2000 + rand() * 800, 
+                    baseSpeed: speed + rand() * (speed * 0.5),
+                    size: rand() * 1.5 
+                });
+            }
+        }
+
+        // --- LOGIC LOOP ---
+        let lastProcessedStep = -1;
+        let activeChordId = null;
+        let activeChordNotes = [];
+        let melodyPattern = []; 
+
+        function generateUniqueScale(seed) {
+            const rand = prng(seed);
+            let intervals = [0, 2, 4, 5, 7, 9, 11]; 
+            if (rand() > 0.5) intervals = [0, 2, 3, 5, 7, 8, 10]; 
+            if (rand() > 0.7) intervals[1] = 1; 
+            if (rand() > 0.7) intervals[3] = 6; 
+            if (rand() > 0.7) intervals[6] = 10; 
+            return intervals;
+        }
+
+        function generateRhythmPattern(seed) {
+            const rand = prng(seed);
+            const pat = [];
+            for(let i=0; i<16; i++) {
+                let prob = 0.2;
+                if (i % 4 === 0) prob = 0.6;
+                if (i % 8 === 0) prob = 0.8;
+                pat.push(rand() < prob);
+            }
+            return pat;
+        }
+
+        function getMusicState(globalStep) {
+            const cycleId = Math.floor(globalStep / SUPER_CYCLE_LEN);
+            const localStep = globalStep % SUPER_CYCLE_LEN;
+            const cosmic = updateCosmicState();
+            const uniqueSeed = cosmic.year * 10000 + cosmic.dayOfYear * 100 + cycleId;
+            const rand = prng(uniqueSeed);
+
+            let segments = [];
+            let remaining = SUPER_CYCLE_LEN;
+            while (remaining > 0) {
+                let r = rand();
+                let len = 128;
+                if (r < 0.3) len = 64; 
+                else if (r > 0.8) len = 192;
+                if (len > remaining) len = remaining;
+                segments.push(len);
+                remaining -= len;
+            }
+
+            let currentSegmentIndex = 0;
+            let currentSegmentStart = 0;
+            let currentSegmentLen = 0;
+            let accumulator = 0;
+            for (let i = 0; i < segments.length; i++) {
+                if (localStep < accumulator + segments[i]) {
+                    currentSegmentIndex = i;
+                    currentSegmentStart = accumulator;
+                    currentSegmentLen = segments[i];
+                    break;
+                }
+                accumulator += segments[i];
+            }
+
+            const segmentSeed = uniqueSeed * 100 + currentSegmentIndex;
+            const segmentRand = prng(segmentSeed);
+            const intervals = generateUniqueScale(segmentSeed);
+            const rootMidi = 48 + intervals[Math.floor(segmentRand() * 7)];
+            
+            const chordNotes = [
+                rootMidi,
+                rootMidi + (intervals[2] - intervals[0]),
+                rootMidi + (intervals[4] - intervals[0]) + 12,
+                rootMidi + (intervals[6] - intervals[0]) + 12
+            ];
+
+            return {
+                cycleId, segmentId: segmentSeed, chordNotes, rootMidi, intervals,
+                progress: (localStep - currentSegmentStart) / currentSegmentLen,
+                remainingSteps: (currentSegmentStart + currentSegmentLen) - localStep,
+                totalSteps: currentSegmentLen,
+                daySeed: uniqueSeed,
+                cosmic: cosmic,
+                totalSteps: currentSegmentLen
+            };
+        }
+
+        function audioLoop() {
+            if (!isPlaying) return;
+            const now = Date.now();
+            const audioTime = audioCtx.currentTime;
+            const globalBeat = now / MS_PER_BEAT;
+            const currentSubStep = Math.floor(globalBeat * 4); // 16th notes
+
+            if (currentSubStep > lastProcessedStep) {
+                if (currentSubStep - lastProcessedStep > 200) lastProcessedStep = currentSubStep - 1;
+
+                for (let step = lastProcessedStep + 1; step <= currentSubStep; step++) {
+                    const time = audioTime + 0.05; 
+                    const state = getMusicState(Math.floor(step / 4)); 
+
+                    // 1. CHORD
+                    if (state.segmentId !== activeChordId) {
+                        activeChordId = state.segmentId;
+                        activeChordNotes = state.chordNotes;
+                        melodyPattern = generateRhythmPattern(state.segmentId);
+                        
+                        const patStr = melodyPattern.map(b => b ? "I" : ".").join("");
+                        document.getElementById('pattern-viz').innerText = patStr;
+                        
+                        const durationSec = (state.totalSteps * MS_PER_BEAT) / 1000;
+                        playPadChord(activeChordNotes, durationSec, time);
+                        
+                        document.getElementById('seed-val').innerText = state.daySeed.toString(16).toUpperCase();
+                        document.getElementById('chord-display').innerText = NOTES[state.rootMidi % 12];
+                        
+                        const scalePattern = state.intervals.map((val, i, arr) => {
+                            if (i === arr.length - 1) return 12 - val;
+                            return arr[i+1] - val;
+                        }).map(s => s===1?"I":s===2?"II":s===3?"III":s===4?"IV":s).join("-");
+                        document.getElementById('scale-display').innerText = scalePattern;
+
+                        const seasonHueShift = seasonalWarmth * 60; 
+                        const noteHue = (state.rootMidi * 17) % 360;
+                        currentHue = (noteHue + seasonHueShift) % 360;
+                        const saturation = 50 + (seasonalWarmth * 50);
+                        document.documentElement.style.setProperty('--main-color', `hsl(${currentHue}, ${saturation}%, 60%)`);
+                        
+                        const month = new Date().getUTCMonth();
+                        currentSegments = 3 + ((month + (state.cycleId % 3)) % 6);
+                        document.getElementById('geo-val').innerText = `${currentSegments}-GON`;
+                    }
+
+                    document.getElementById('progress-bar').style.width = (state.progress * 100) + '%';
+
+                    // 2. MELODY & TEXTURE
+                    const patternIndex = step % 16;
+                    const isPatternHit = melodyPattern[patternIndex];
+                    const seed = step;
+                    const rnd = prng(seed)(); 
+
+                    if (activeChordNotes.length > 0 && isPatternHit) {
+                        const noteIdx = Math.floor(prng(seed+1)() * activeChordNotes.length);
+                        const note = activeChordNotes[noteIdx];
+                        const isAccent = (step % 4 === 0);
+                        playPluck(note + (rnd > 0.7 ? 12 : 0), time, isAccent);
+                        if (isAccent) beatImpulse = 1.0;
+                    }
+
+                    const day = state.cosmic.dayOfWeek; 
+                    const hour = state.cosmic.hour;
+                    const isWeekend = (day === 0 || day === 5 || day === 6);
+                    const isNight = (hour < 6 || hour > 22);
+                    
+                    // No texture mode variable here, handled inside playNoiseTexture UI logic
+
+                    if (isWeekend) {
+                        if (patternIndex === 0 || patternIndex === 8) {
+                             if (rnd > 0.4) {
+                                 // Rhythmic Duration + 40% (1.2 * 1.4 = ~1.7)
+                                 playNoiseTexture(time, 1, 1.7, seed);
+                             }
+                        }
+                    } else {
+                        if (step % 211 === 0) {
+                             if (rnd > 0.3) {
+                                 // Ambient Duration + 40% (15 * 1.4 = 21.0)
+                                 playNoiseTexture(time, 0, 21.0, seed);
+                             }
+                        }
+                    }
+
+                    if (isNight && rnd > 0.95) {
+                        // Glitch Duration + 40% (0.5 * 1.4 = 0.7)
+                        playNoiseTexture(time, 2, 0.7, seed);
+                    }
+                }
+                lastProcessedStep = currentSubStep;
+            }
+
+            requestAnimationFrame(audioLoop);
+        }
+
+        // --- VISUAL ENGINE (DELTA TIME) ---
+        for(let i=0; i<NUM_RINGS; i++) {
+            rings.push({
+                z: i * (2000 / NUM_RINGS),
+                rot: Math.random() * Math.PI,
+            });
+        }
+
+        let lastFrameTime = 0;
+
+        function renderLoop() {
+            const now = performance.now();
+            const dt = (now - lastFrameTime) / 1000;
+            lastFrameTime = now;
+
+            if (canvas.width !== window.innerWidth) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            width = canvas.width;
+            height = canvas.height;
+            cx = width / 2;
+            cy = height / 2;
+
+            ctx.fillStyle = 'rgba(0, 2, 5, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+
+            document.getElementById('clock-utc').innerText = new Date().toISOString().split('T')[1].split('.')[0] + " UTC";
+
+            // 3D TUNNEL
+            let currentSpeed = baseSpeed + (beatImpulse * 500); 
+            beatImpulse *= Math.pow(0.5, dt * 10); 
+
+            const glowColor = getComputedStyle(document.body).getPropertyValue('--main-color').trim();
+            const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, width/1.5);
+            glow.addColorStop(0, seasonalWarmth > 0.5 ? 'rgba(255, 200, 100, 0.1)' : 'rgba(200, 240, 255, 0.1)');
+            glow.addColorStop(1, 'transparent');
+            ctx.fillStyle = glow;
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.lineWidth = 1.5;
+
+            // RINGS
+            rings.forEach((ring, i) => {
+                ring.z -= currentSpeed * dt;
+                if (ring.z <= 10) ring.z += 2000;
+
+                const fov = 350;
+                const scale = fov / ring.z;
+                if (scale > 10 || ring.z < 10) return;
+
+                ring.rot += 0.2 * dt; 
+
+                const points = [];
+                const segs = currentSegments;
+                
+                for(let j=0; j<segs; j++) {
+                    const theta = (j / segs) * Math.PI * 2 + ring.rot;
+                    const r = 300 + (beatImpulse * 30);
+                    const x = Math.cos(theta) * r;
+                    const y = Math.sin(theta) * r;
+                    points.push({x: x * scale + cx, y: y * scale + cy});
+                }
+
+                ctx.beginPath();
+                ctx.strokeStyle = glowColor;
+                ctx.globalAlpha = Math.min(1, scale * 0.5);
+                ctx.moveTo(points[0].x, points[0].y);
+                for(let k=1; k<points.length; k++) ctx.lineTo(points[k].x, points[k].y);
+                ctx.closePath();
+                ctx.stroke();
+
+                ctx.fillStyle = "#fff";
+                points.forEach(p => ctx.fillRect(p.x-1, p.y-1, 2, 2));
+            });
+
+            // METEORS
+            if (meteors.length > 0) {
+                ctx.strokeStyle = "#fff";
+                ctx.lineWidth = 1; // Thinner
+                for (let i = meteors.length - 1; i >= 0; i--) {
+                    const m = meteors[i];
+                    // Slowed down factor (8 * dt instead of 20)
+                    m.z -= m.baseSpeed * 8 * dt; 
+                    
+                    if (m.z <= 10) {
+                        meteors.splice(i, 1);
+                        continue;
+                    }
+
+                    const fov = 350;
+                    const scale = fov / m.z;
+                    const x = m.x * scale + cx;
+                    const y = m.y * scale + cy;
+                    
+                    // Short Trail
+                    const prevScale = fov / (m.z + 15);
+                    const prevX = m.x * prevScale + cx;
+                    const prevY = m.y * prevScale + cy;
+
+                    ctx.globalAlpha = Math.min(1, scale * 0.9);
+                    ctx.beginPath();
+                    ctx.moveTo(prevX, prevY);
+                    ctx.lineTo(x, y);
+                    ctx.stroke();
+                }
+            }
+            ctx.globalAlpha = 1;
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        document.getElementById('start-btn').addEventListener('click', initAudio);
+
+    </script>
+</body>
+</html>
+
+
